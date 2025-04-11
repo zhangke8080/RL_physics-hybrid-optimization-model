@@ -162,6 +162,58 @@ class OutputParser_ota(DeviceParams):
         except:
             print("Simulation errors, no bandwidth simulation results.")
 
+    def op_results(self, op_file_name, target_names):
+        ota_op = open(f'{SPICE_NETLIST_DIR}/{op_file_name}', 'r')
+        lines = ota_op.readlines()
+
+        var_index_map = {}
+        values = []
+        parsing_vars = False
+        parsing_values = False
+
+        for line in lines:
+            line = line.strip()
+
+            if line.startswith("Variables:"):
+                parsing_vars = True
+                continue
+            elif line.startswith("Values:"):
+                parsing_vars = False
+                parsing_values = True
+                continue
+
+            if parsing_vars:
+                parts = line.split()
+                if len(parts) >= 2:
+                    idx = int(parts[0])
+                    name = parts[1]
+                    var_index_map[name] = idx
+
+            elif parsing_values:
+                # 去掉编号“0”，只收集 float 数
+                parts = line.split()
+                for p in parts:
+                    try:
+                        values.append(float(p))
+                    except ValueError:
+                        pass
+
+        # 跳过第一个编号项（就是 index `0`）
+        # 比如：0    1.116...  → 跳过这两个，留下后面的
+        values = values[1:]
+
+        # 映射目标变量名到值
+        op_result = {}
+        for name in target_names:
+            if name not in var_index_map:
+                raise KeyError(f"变量名 {name} 不存在")
+            idx = var_index_map[name]
+            if idx >= len(values):
+                raise IndexError(f"{name} 索引 {idx} 超出 values 长度")
+            op_result[name] = values[idx]
+
+        return op_result
+
     def dc(self, file_name):
         # DC analysis result parser
         try:

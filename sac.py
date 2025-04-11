@@ -172,19 +172,19 @@ class SACAgent:
             # mode: train / test
             self.is_test = False
 
-            self.action_space_low = np.array([2, 0.5, 1,
-                                              2, 0.5, 1,
-                                              2, 0.5, 1,
-                                              2, 0.5, 1,
+            self.action_space_low = np.array([1, 0.5, 1,
+                                              1, 0.5, 1,
+                                              1, 0.5, 1,
+                                              1, 0.5, 1,
                                               0.9,  # vb
                                               ])
 
-            self.action_space_high = np.array([10, 1.5, 10,
-                                               10, 1.5, 10,
-                                               10, 1.5, 10,
-                                               10, 1.5, 10,
+            self.action_space_high = np.array([100, 1.5, 10,
+                                               100, 1.5, 10,
+                                               100, 1.5, 10,
+                                               100, 1.5, 10,
                                                1.4,
-                                               ])  # W/L/M W必须为0.21的整数倍，倍数取2~10
+                                               ])
 
 
     def select_action(self, state: np.ndarray) -> np.ndarray:

@@ -70,6 +70,58 @@ def ac_cmrr(acm_file_name, adm_file_name):
 
     return acm, adm
 
+def op_results(op_file_name, target_names):
+    ota_op = open(f'{SPICE_NETLIST_DIR}/{op_file_name}', 'r')
+    lines = ota_op.readlines()
+
+    var_index_map = {}
+    values = []
+    parsing_vars = False
+    parsing_values = False
+
+    for line in lines:
+        line = line.strip()
+
+        if line.startswith("Variables:"):
+            parsing_vars = True
+            continue
+        elif line.startswith("Values:"):
+            parsing_vars = False
+            parsing_values = True
+            continue
+
+        if parsing_vars:
+            parts = line.split()
+            if len(parts) >= 2:
+                idx = int(parts[0])
+                name = parts[1]
+                var_index_map[name] = idx
+
+        elif parsing_values:
+            # 去掉编号“0”，只收集 float 数
+            parts = line.split()
+            for p in parts:
+                try:
+                    values.append(float(p))
+                except ValueError:
+                    pass
+
+    # 跳过第一个编号项（就是 index `0`）
+    # 比如：0    1.116...  → 跳过这两个，留下后面的
+    values = values[1:]
+
+    # 映射目标变量名到值
+    result = {}
+    for name in target_names:
+        if name not in var_index_map:
+            raise KeyError(f"变量名 {name} 不存在")
+        idx = var_index_map[name]
+        if idx >= len(values):
+            raise IndexError(f"{name} 索引 {idx} 超出 values 长度")
+        result[name] = values[idx]
+
+    return result
+
 gain_results = ac_gain(file_name='ota_gain')
 gain_result = max(gain_results[1])
 
@@ -114,8 +166,20 @@ else:
     cmrr_max = float('-inf')
 cmrr_max = 20 * np.log10(cmrr_max)
 
+target_names = ['gm_m1', 'i(id_m1)', 'gm_m2', 'i(id_m2)', 'gm_m3', 'i(id_m3)', 'gm_m4', 'i(id_m4)', ]
+op_result = op_results(op_file_name='ota_op', target_names=target_names)
+
+m1_op = op_result['gm_m1'] / op_result['i(id_m1)']
+m2_op = op_result['gm_m2'] / op_result['i(id_m2)']
+m3_op = op_result['gm_m3'] / op_result['i(id_m3)']
+m4_op = op_result['gm_m4'] / op_result['i(id_m4)']
+
 print('pm_target = ', pm_result)
 print('gain_result = ', gain_result)
 print('bandwidth_result = ', bandwidth_result)
 print('cmrr_result = ', cmrr_max)
+print("m1_gm/id = ", op_result['gm_m1'] / op_result['i(id_m1)'])
+print("m2_gm/id = ", op_result['gm_m2'] / op_result['i(id_m2)'])
+print("m3_gm/id = ", op_result['gm_m3'] / op_result['i(id_m3)'])
+print("m4_gm/id = ", op_result['gm_m4'] / op_result['i(id_m4)'])
 print(SPICE_NETLIST_DIR)

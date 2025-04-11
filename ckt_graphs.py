@@ -142,19 +142,19 @@ class GraphOTA:
         self.C1_high = M_C1_high * (self.L_C1 * self.W_C1 * 2e-15 + (self.L_C1 + self.W_C1) * 0.38e-15)
 
         # 接下来action_space的定义确定了需要调整参数的个数
-        self.action_space_low = np.array([2, 0.5, 1,
-                                          2, 0.5, 1,
-                                          2, 0.5, 1,
-                                          2, 0.5, 1,
+        self.action_space_low = np.array([1, 0.5, 1,
+                                          1, 0.5, 1,
+                                          1, 0.5, 1,
+                                          1, 0.5, 1,
                                           0.9,  # vb
                                           ])
 
-        self.action_space_high = np.array([10, 1.5, 10,
-                                           10, 1.5, 10,
-                                           10, 1.5, 10,
-                                           10, 1.5, 10,
+        self.action_space_high = np.array([100, 1.5, 10,
+                                           100, 1.5, 10,
+                                           100, 1.5, 10,
+                                           100, 1.5, 10,
                                            1.4,
-                                           ])  # W/L/M W必须为0.21的整数倍，倍数取2~10
+                                           ])
 
         self.action_dim = len(self.action_space_low)
         self.action_shape = (self.action_dim,)

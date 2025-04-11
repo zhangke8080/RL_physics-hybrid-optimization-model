@@ -1,0 +1,3 @@
+每个case分别对应四个csv文件，以case1为例：case1包括circuit_data_ea_case1_op.csv/circuit_data_random_case1_op.csv/circuit_data_case1_op_train.csv/circuit_data_case1_op_test.csv四个数据集.
+前两个的容量分别是6000/1000，生成方式分别为EA/random；后两个的容量分别是5000/2000，分别是训练集和测试集。
+其中训练集的来源是第一个数据集中的前5000条数据，测试集的来源是第一个数据集中的后1000条数据 + 第二个数据集中的1000条数据
