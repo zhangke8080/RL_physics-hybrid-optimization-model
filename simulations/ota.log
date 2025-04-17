@@ -28,20 +28,20 @@ Initial Transient Solution
 
 Node                                   Voltage
 ----                                   -------
-x1.net2                               0.983315
-x1.net3                               0.983315
-out                                     3.5369
-x1.net1                                1.63819
-vb                                     1.37573
+x1.net2                                1.14292
+x1.net3                                1.14292
+out                                    1.32132
+x1.net1                                1.97522
+vb                                     1.10383
 vdd                                          5
 vinn                                         0
 vinp                                         0
-x1.xc1.a                              0.983315
-x1.xc1.b1                             0.983315
+x1.xc1.a                               1.14292
+x1.xc1.b1                              1.14292
 vb#branch                                    0
 vinn#branch                                  0
 vinp#branch                                  0
-vdd#branch                        -5.41559e-05
+vdd#branch                         -0.00085321
 
 
 No. of Data Rows : 10008

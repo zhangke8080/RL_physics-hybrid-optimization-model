@@ -9,12 +9,15 @@ from tabulate import tabulate
 import gymnasium as gym
 from gymnasium import spaces
 import pandas as pd
-from initial_ann import ANN
 from sklearn.preprocessing import MinMaxScaler
 
 from ckt_graphs import GraphOTA
 from dev_params import DeviceParams
 from utils import ActionNormalizer, OutputParser_ota
+from initial_ann import ANN
+from torch.utils.data import DataLoader, TensorDataset, WeightedRandomSampler
+import torch.optim as optim
+import torch.nn as nn
 
 from datetime import datetime
 
@@ -25,11 +28,12 @@ SPICE_NETLIST_DIR = f'{PWD}/simulations'
 os.environ['CUDA_LAUNCH_BLOCKING'] = "1"
 
 CktGraph1 = GraphOTA
+model = ANN()
 
 data = pd.read_csv(f"{PWD}/op_data/circuit_data_case1_op_train.csv")
 
 
-class OTAEnv(gym.Env, CktGraph1, DeviceParams):
+class OTAEnv1(gym.Env, CktGraph1, DeviceParams):
 
     def __init__(self):
         gym.Env.__init__(self)
@@ -46,12 +50,19 @@ class OTAEnv(gym.Env, CktGraph1, DeviceParams):
         self.scaler_Y = MinMaxScaler()
         self.scaler_X = MinMaxScaler()
 
-        X = data[["W0", "L0", "M0", "W2", "L2", "M2", "W3", "L3", "M3", "W4", "L4", "M4", "W8", "L8", "M8",
-                  "W9", "L9", "M9", "W10", "L10", "M10", "W11", "L11", "M11", "vb"]]
+        X = data[["W0", "L0", "M0", "W1", "L1", "M1", "W3", "L3", "M3", "W6", "L6", "M6", "vb"]]
         Y = data[["M1_op", "M3_op"]]
 
         self.scaler_X.fit(X)  # 在初始化时训练，避免后续未训练错误
         self.scaler_Y.fit(Y)
+
+        self.total_step = -1
+        self.m1_gm_target = -1
+        self.m3_gm_target = -1
+        self.random_phase_data = []  # 储存前1000轮数据，目的是再做一次预训练
+
+    def set_total_step(self, step):
+        self.total_step = step
 
     def _initialize_simulation(self):  # 初始化电路参数，即可调整的参数个数
         self.W_M0, self.L_M0, self.M_M0, \
@@ -139,10 +150,73 @@ class OTAEnv(gym.Env, CktGraph1, DeviceParams):
         self._initialize_simulation()
         observation = self._get_obs()
         info = self._get_info()
+        self.total_step = -1
         return observation, info
 
     def close(self):
         return None
+
+    def train_ann(self, dataloader):
+        # 定义损失函数和优化器
+        criterion = nn.MSELoss()
+        optimizer = optim.Adam(model.parameters(), lr=0.001)
+        # 用于保存训练损失的列表
+        train_losses = []
+        # 训练模型
+        epochs = 1000
+        for epoch in range(epochs):
+            epoch_loss = 0  # 每个epoch的总损失
+            for batch_X, batch_Y in dataloader:
+                optimizer.zero_grad()
+                output = model(batch_X)
+                loss = criterion(output, batch_Y)
+                loss.backward()
+                optimizer.step()
+                epoch_loss += loss.item()  # 累加当前batch的损失
+
+            # 计算平均损失
+            avg_loss = epoch_loss / len(dataloader)
+            train_losses.append(avg_loss)  # 保存每个epoch的平均损失
+
+            # 每10个epoch打印一次
+            if (epoch + 1) % 10 == 0:
+                print(f"Epoch {epoch + 1}/{epochs}, Loss: {avg_loss:.6f}")
+
+        # 保存并加载模型
+        torch.save(model.state_dict(), f"{PWD}/op_pth/case1_model_ea_op_retrain.pth")
+        self.simulator.load_state_dict(torch.load(f"{PWD}/op_pth/case1_model_ea_op_retrain.pth", weights_only=True))
+        print("模型再训练完成并加载！")
+
+    def get_new_op_threshold(self, csv_path):
+        """
+            分析性能好与性能差样本中 M1_op 和 M3_op 的数值分布情况。
+            返回最新阈值
+        """
+
+        # 读取数据
+        df = pd.read_csv(f"{PWD}/op_data/{csv_path}")
+
+        # 性能指标
+        good_condition = (df["Gain"] > 20) & \
+                         (df["Bandwidth"] > 1e6) & \
+                         (df["CMRR"] > 40) & \
+                         (df["PhaseMargin"] > 40)
+
+        # 分离出性能好的和性能差的数据
+        good_df = df[good_condition]
+        bad_df = df[~good_condition]
+
+        print(f"性能良好样本数量: {len(good_df)}")
+        print(f"性能较差样本数量: {len(bad_df)}\n")
+
+        # 提取最小值
+        m1_op_min = good_df["M1_op"].min()
+        m3_op_min = good_df["M3_op"].min()
+
+        m1_op_threshold = 1.2 * m1_op_min
+        m3_op_threshold = 1.2 * m3_op_min  # 0.3/0.8 其中0.8优化>加速
+
+        return m1_op_threshold, m3_op_threshold
 
     def step(self, action):
         action = ActionNormalizer(action_space_low=self.action_space_low, action_space_high= \
@@ -150,8 +224,13 @@ class OTAEnv(gym.Env, CktGraph1, DeviceParams):
 
         action_df = pd.DataFrame([action],
                                  columns=["W0", "L0", "M0", "W1", "L1", "M1", "W3", "L3", "M3", "W6", "L6", "M6", "vb"])
+
+        # 对 M0/M1/M3/M6 四个列取整（四舍五入）
+        for col in ["M0", "M1", "M3", "M6"]:
+            action_df.loc[:, col] = action_df[col].round().astype(int)
         action_normalized = self.scaler_X.transform(action_df)  # 只进行 transform，不重新 fit
-        state_tensor = torch.tensor(action_normalized, dtype=torch.float32).unsqueeze(0)  # shape: (1, feature_dim)
+        # state_tensor = torch.tensor(action_normalized, dtype=torch.float32).unsqueeze(0)  # shape: (1, feature_dim)
+        state_tensor = torch.tensor(action_normalized, dtype=torch.float32)  # shape: (1, feature_dim)
 
         with torch.no_grad():
             performance = self.simulator(state_tensor).numpy().flatten()
@@ -160,17 +239,84 @@ class OTAEnv(gym.Env, CktGraph1, DeviceParams):
 
         m1_gm, m3_gm = performance  # 2 个输出
 
-        if (m1_gm >= 6.5 and m3_gm >= 12) :
+        target_names = ['gm_m1', 'i(id_m1)', 'gm_m2', 'i(id_m2)', 'gm_m3', 'i(id_m3)', 'gm_m4', 'i(id_m4)']
 
-            action = action.astype(object)  # action中的astype函数将原action中的数据类型转换为object类型
+        print("当前 total_step:", self.total_step)
 
-            print(f"action: {action}")
+        if self.total_step == 1001:  # 保存前1000轮的训练数据
+            # 保存数据
+            df = pd.DataFrame(self.random_phase_data,
+                              columns=["W0", "L0", "M0", "W1", "L1", "M1", "W3", "L3", "M3", "W6", "L6", "M6", "vb",
+                                       "Gain", "Bandwidth", "CMRR", "PhaseMargin", "M1_op", "M2_op", "M3_op", "M4_op"])
+            df.to_csv(f"{PWD}/op_data/circuit_data_random_random_phase_data.csv", index=False)
 
-            self.W_M0, self.L_M0, self.M_M0, \
-                self.W_M1, self.L_M1, self.M_M1, \
-                self.W_M3, self.L_M3, self.M_M3, \
-                self.W_M6, self.L_M6, self.M_M6, \
-                self.Vb = action
+            # 重新训练，加重后加入数据集的训练权重
+            old_df = pd.read_csv(f"{PWD}/op_data/circuit_data_case1_op_train.csv")
+            combined_df = pd.concat([old_df, df], ignore_index=True)
+            combined_df.to_csv(f"{PWD}/op_data/circuit_data_case1_op_retrain.csv", index=False)
+
+            X = self.scaler_X.fit_transform(
+                combined_df[["W0", "L0", "M0", "W1", "L1", "M1", "W3", "L3", "M3", "W6", "L6", "M6", "vb"]])
+            Y = self.scaler_Y.fit_transform(combined_df[["M1_op", "M3_op"]])\
+
+            # 设置权重
+            old_len = 5000
+            new_len = len(df)
+
+            # 权重设置：旧数据为1，新数据为5（可调节）
+            weights = [1.0] * old_len + [5.0] * new_len
+            weights_tensor = torch.tensor(weights, dtype=torch.double)
+
+            X_tensor = torch.tensor(X, dtype=torch.float32)
+            Y_tensor = torch.tensor(Y, dtype=torch.float32)
+
+            # 创建 Dataset
+            dataset = TensorDataset(X_tensor, Y_tensor)
+
+            # 创建 Weighted Sampler
+            sampler = WeightedRandomSampler(weights_tensor, num_samples=old_len + new_len, replacement=True)
+
+            # 创建 DataLoader
+            dataloader = DataLoader(dataset, batch_size=64, sampler=sampler)
+            self.train_ann(dataloader)
+
+
+
+        if self.total_step < 1000:  # 在随机和训练阶段设置不同的op阈值
+            self.m1_gm_target = 0
+            self.m3_gm_target = 3
+
+        else:
+            # self.m1_gm_target = 6
+            # self.m3_gm_target = 10
+            #  动态调整阈值
+            self.m1_gm_target, self.m3_gm_target = self.get_new_op_threshold(csv_path='circuit_data_case1_op_retrain.csv')
+            print(f"self.m1_gm_target = {self.m1_gm_target}")
+            print(f"self.m3_gm_target = {self.m3_gm_target}")
+
+        action = action.astype(object)  # action中的astype函数将原action中的数据类型转换为object类型
+
+        print(f"action: {action}")
+
+        self.W_M0, self.L_M0, self.M_M0, \
+            self.W_M1, self.L_M1, self.M_M1, \
+            self.W_M3, self.L_M3, self.M_M3, \
+            self.W_M6, self.L_M6, self.M_M6, \
+            self.Vb = action
+
+        if (m1_gm >= self.m1_gm_target or m3_gm >= self.m3_gm_target) :
+
+            print(f"gm/id满足阈值: m1_gm = {m1_gm:.2f}, m3_gm = {m3_gm:.2f}")
+
+            # action = action.astype(object)  # action中的astype函数将原action中的数据类型转换为object类型
+            #
+            # print(f"action: {action}")
+            #
+            # self.W_M0, self.L_M0, self.M_M0, \
+            #     self.W_M1, self.L_M1, self.M_M1, \
+            #     self.W_M3, self.L_M3, self.M_M3, \
+            #     self.W_M6, self.L_M6, self.M_M6, \
+            #     self.Vb = action
 
             ''' run simulations '''
             self.do_simulation(action)
@@ -185,6 +331,16 @@ class OTAEnv(gym.Env, CktGraph1, DeviceParams):
                 terminated = True
             else:
                 terminated = False
+
+            op_result = self.sim_results.op_results(op_file_name='ota_op', target_names=target_names)
+            m1_op = op_result['gm_m1'] / op_result['i(id_m1)']
+            m2_op = op_result['gm_m2'] / op_result['i(id_m2)']
+            m3_op = op_result['gm_m3'] / op_result['i(id_m3)']
+            m4_op = op_result['gm_m4'] / op_result['i(id_m4)']
+
+            self.random_phase_data.append([self.W_M0, self.L_M0, int(self.M_M0), self.W_M1, self.L_M1, int(self.M_M1),
+                                      self.W_M3, self.L_M3, int(self.M_M3), self.W_M6, self.L_M6, int(self.M_M6),
+                                      self.Vb, self.gain_max, self.bandwidth_result, self.cmrr_max, self.pm_max, m1_op, m2_op, m3_op, m4_op])
 
             print(tabulate(  # 这里用到的dc_result是从函数 _get_info()里面来的
                 [
@@ -207,7 +363,45 @@ class OTAEnv(gym.Env, CktGraph1, DeviceParams):
             return observation, reward, terminated, False, info
 
         else:
+
             print(f"gm/id不满足阈值: m1_gm = {m1_gm:.2f}, m3_gm = {m3_gm:.2f}")
+
+            W_M0, L_M0, M_M0, \
+                W_M1, L_M1, M_M1, \
+                W_M3, L_M3, M_M3, \
+                W_M6, L_M6, M_M6, \
+                Vb = action
+
+            M_M0 = int(M_M0)
+            M_M1 = int(M_M1)
+            M_M3 = int(M_M3)
+            M_M6 = int(M_M6)
+
+            # update netlist 即使不做仿真也对网表进行写入
+            try:
+                # open the netlist of the testbench
+                ota_vars = open(f'{SPICE_NETLIST_DIR}/ota_vars.spice', 'r')
+                # lines = ota_vars.readlines()
+
+                # if lines == []:
+                lines = ["" for _ in range(10)]
+                lines[0] = f'.param W_M0={W_M0} L_M0={L_M0} M_M0={M_M0}\n'
+                lines[1] = f'.param W_M1={W_M1} L_M1={L_M1} M_M1={M_M1}\n'
+                lines[2] = f'.param W_M2={W_M1} L_M2={L_M1} M_M2={M_M1}\n'
+                lines[3] = f'.param W_M3={W_M3} L_M3={L_M3} M_M3={M_M3}\n'
+                lines[4] = f'.param W_M4={W_M3} L_M4={L_M3} M_M4={M_M3}\n'
+                lines[5] = f'.param W_M5={W_M0} L_M5={L_M0} M_M5={M_M0}\n'
+                lines[6] = f'.param W_M6={W_M6} L_M6={L_M6} M_M6={M_M6}\n'
+                lines[7] = f'.param Vb={Vb}\n'
+                lines[8] = f'.param VDD=5\n'
+                lines[9] = f'.param GND=0\n'
+
+                ota_vars = open(f'{SPICE_NETLIST_DIR}/ota_vars.spice', 'w')
+                ota_vars.writelines(lines)
+                ota_vars.close()
+
+            except:
+                print('ERROR')
 
             observation = np.array([
                 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -264,7 +458,8 @@ class OTAEnv(gym.Env, CktGraph1, DeviceParams):
             #     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             #     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             # ])  # 匹配第二种图表示
-            reward = -100
+            #  未达到阈值时动态奖励设置方式
+            reward = -((m1_gm - self.m1_gm_target) ** 2 + (m3_gm - self.m3_gm_target) ** 2)
             terminated = False
             info = {
                         'Drop-out voltage (mV)': 0.0,

@@ -20,6 +20,7 @@ from sac import SACAgent
 from models import ActorCriticRGCN, ActorCriticGCN, ActorCriticGAT, ActorCriticMLP
 
 from ota import OTAEnv
+from ota1 import OTAEnv1
 
 from datetime import datetime
 
@@ -49,7 +50,8 @@ for env in env_dict:
 print("Register the environment")
 register(
     id=env_id,
-    entry_point='ota:OTAEnv',
+    # entry_point='ota:OTAEnv',
+    entry_point='ota1:OTAEnv1',
     max_episode_steps=50,
 )
 env = gym.make(env_id)
@@ -57,7 +59,8 @@ env = gym.make(env_id)
 """ Run intial op experiment """
 run_intial = False
 if run_intial == True:
-    env = OTAEnv()
+    # env = OTAEnv()
+    env = OTAEnv1()
     env._init_random_sim(100)
 
 start_time = time.perf_counter()
@@ -91,7 +94,7 @@ actor_losses, critic1_losses, critic2_losses, alpha_losses = agent.train(num_ste
 end_time = time.perf_counter()
 run_time = end_time - start_time
 with open("run_time_log.txt", "a") as log_file:
-    log_file.write(f"运行日期： {date} 运行案例： case1 运行算法：SAC 运行时间: {run_time:.2f} 秒\n")
+    log_file.write(f"运行日期： {date} 运行案例： case1 运行算法：SAC + ANN 运行时间: {run_time:.2f} 秒\n")
 
 """ Replay the best results """
 memory = agent.memory

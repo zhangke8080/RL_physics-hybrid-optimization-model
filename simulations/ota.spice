@@ -32,8 +32,8 @@ X1 GND VDD out Vb vinn vinp schematic1_1
 
 * 差模输入信号
 VDD VDD GND VDD
-vinp vinp 0 DC 0 AC 1mV
-vinn vinn 0 DC 0 AC -1mV
+vinp vinp 0 DC 0 AC 1V
+vinn vinn 0 DC 0 AC -1V
 Vb Vb GND Vb
 **** begin user architecture code
 

@@ -1,5 +1,6 @@
 import os
 import numpy as np
+import math
 
 PWD = os.getcwd()
 SPICE_NETLIST_DIR = f'{PWD}/simulations'
@@ -183,3 +184,20 @@ print("m2_gm/id = ", op_result['gm_m2'] / op_result['i(id_m2)'])
 print("m3_gm/id = ", op_result['gm_m3'] / op_result['i(id_m3)'])
 print("m4_gm/id = ", op_result['gm_m4'] / op_result['i(id_m4)'])
 print(SPICE_NETLIST_DIR)
+
+result = {'bandwidth':bandwidth_result, 'gain':abs(gain_result), 'cmrr':cmrr_max, 'pm': pm_result}
+# result = {'bandwidth':43651583.2, 'gain':39.02, 'cmrr':61.86, 'pm': 59.6}
+target = {'bandwidth':1e6, 'gain':60, 'cmrr':80, 'pm': 60}
+score = {}
+
+for key,value in result.items():
+    if value < target[key] :
+         socre_ = 0.5 * (value / target[key])
+         score[key] = socre_
+    score[key] = (value / target[key])
+
+for key,value in score.items():
+    print(f'key:{key}, value:{value}')
+
+FOM = math.pow(score['bandwidth'] * score['gain'] * score['cmrr'] * score['pm'], 1/4)
+print(f'FOM = {FOM}')

@@ -213,6 +213,7 @@ class SACAgent:
 
     def step(self, action: np.ndarray) -> Tuple[np.ndarray, np.float64, bool]:
             """Take an action and return the response of the env."""
+            self.env.set_total_step(self.total_step)
             next_state, reward, terminated, truncated, info = self.env.step(action)
 
             if self.is_test == False:
@@ -243,19 +244,44 @@ class SACAgent:
             else:
                 self.alpha = self.alpha  # 使用初始常量 alpha
 
+            # with torch.no_grad():
+            #     # next_action, next_log_prob = self.actor(next_state)
+            #     next_action = self.actor(next_state)
+            #     _next_probs = self.actor(next_state)
+            #     next_probs = ActionNormalizer(action_space_low=self.action_space_low, action_space_high= \
+            #         self.action_space_high).action(_next_probs)  # convert [-1.1] range back to normal range
+            #     next_log_prob = torch.log(torch.from_numpy(next_probs)) # 避免next_log_prob出现负数：使用归一化之后的数值或直接置零
+            #     next_log_prob = next_log_prob.to('cuda:0')
+            #     # next_log_prob = torch.log(next_action + 1e-8)
+            #     next_q1 = self.critic_target1(next_state, next_action)
+            #     next_q2 = self.critic_target2(next_state, next_action)
+            #     next_q_value = torch.min(next_q1, next_q2) - self.alpha * next_log_prob
+            #     curr_return = reward + self.gamma * next_q_value * masks
             with torch.no_grad():
-                # next_action, next_log_prob = self.actor(next_state)
+                # 1. 获取 next action
                 next_action = self.actor(next_state)
+
+                # 2. 归一化并取 log prob
                 _next_probs = self.actor(next_state)
-                next_probs = ActionNormalizer(action_space_low=self.action_space_low, action_space_high= \
-                    self.action_space_high).action(_next_probs)  # convert [-1.1] range back to normal range
-                next_log_prob = torch.log(torch.from_numpy(next_probs)) # 避免next_log_prob出现负数：使用归一化之后的数值或直接置零
-                next_log_prob = next_log_prob.to('cuda:0')
-                # next_log_prob = torch.log(next_action + 1e-8)
-                next_q1 = self.critic_target1(next_state, next_action)
-                next_q2 = self.critic_target2(next_state, next_action)
-                next_q_value = torch.min(next_q1, next_q2) - self.alpha * next_log_prob
-                curr_return = reward + self.gamma * next_q_value * masks
+                next_probs = ActionNormalizer(
+                    action_space_low=self.action_space_low,
+                    action_space_high=self.action_space_high
+                ).action(_next_probs)  # shape: [128, num_nodes, action_dim]
+
+                # 将 numpy 转成 tensor，并防止 log(0)
+                next_probs = torch.from_numpy(next_probs).to('cuda:0') + 1e-8
+                next_log_prob = torch.log(next_probs)  # shape: [128, num_nodes, action_dim]
+
+                # 3. 聚合 log prob 使其与 Q 值维度匹配
+                next_log_prob = next_log_prob.sum(dim=1, keepdim=True)  # shape: [128, 1]
+
+                # 4. 获取 target Q 值
+                next_q1 = self.critic_target1(next_state, next_action)  # shape: [128, 1]
+                next_q2 = self.critic_target2(next_state, next_action)  # shape: [128, 1]
+                next_q_value = torch.min(next_q1, next_q2) - self.alpha * next_log_prob  # shape: [128, 1]
+
+                # 5. 计算目标 return
+                curr_return = reward + self.gamma * next_q_value * masks  # shape: [128, 1]
 
             # train critic
             curr_q1 = self.critic1(state, action)
