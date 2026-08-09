@@ -1,6 +1,6 @@
-# A Hybrid Physics-Informed Multi-Objective Analog Integrated Circuit Design Framework with Deep Reinforcement Learning
+# A hybrid physics-aware multi-objective analog integrated circuit design framework with deep reinforcement learning
 
-This repository provides the reference implementation accompanying our work on **physics-informed, multi-objective analog circuit sizing** under the open-source **SkyWater 130 nm (SKY130)** process design kit. The framework couples (i) a **graph neural network (GNN)** representation of the circuit topology, (ii) a **closed-loop Ngspice** evaluation environment, and (iii) **deep reinforcement learning (DRL)** agents (DDPG / SAC), optionally augmented by a lightweight **artificial neural network (ANN)** that encodes operating-point priors.
+This repository provides the reference implementation accompanying our work on **physics-aware, multi-objective analog circuit sizing** under the open-source **SkyWater 130 nm (SKY130)** process design kit. The framework couples (i) a **graph neural network (GNN)** representation of the circuit topology, (ii) a **closed-loop Ngspice** evaluation environment, and (iii) **deep reinforcement learning (DRL)** agents (DDPG / SAC), optionally augmented by a lightweight **artificial neural network (ANN)** that encodes operating-point priors.
 
 ---
 
@@ -242,11 +242,17 @@ This project is released under the [MIT License](LICENSE).
 If you use this code in academic work, please cite the accompanying paper (citation to be updated upon publication):
 
 ```bibtex
-@article{TODO,
-  title   = {A Hybrid Physics-Informed Multi-Objective Analog Integrated Circuit Design Framework with Deep Reinforcement Learning},
-  author  = {TODO},
-  journal = {TODO},
-  year    = {TODO}
+@article{ZHANG2026102838,
+title = {A hybrid physics-aware multi-objective analog integrated circuit design framework with deep reinforcement learning},
+journal = {Integration},
+volume = {111},
+pages = {102838},
+year = {2026},
+issn = {0167-9260},
+doi = {https://doi.org/10.1016/j.vlsi.2026.102838},
+url = {https://www.sciencedirect.com/science/article/pii/S0167926026001938},
+author = {Ke Zhang and Ning Xu and Ying Hu and Lei Cai and Yong Zhang and Bo-Wen Jia},
+keywords = {Analog integrated circuit design, Netlist optimization, Reinforcement learning, / method}
 }
 ```
 
